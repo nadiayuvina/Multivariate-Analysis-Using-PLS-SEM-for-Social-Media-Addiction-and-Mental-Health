@@ -1,0 +1,3 @@
+"","Original Est.","Bootstrap Mean","Bootstrap SD","T Stat.","2.5% CI","97.5% CI","Bootstrap P Val"
+"AdiKsiMedsos  ->  KesehatanMental",0.5525,0.5558,0.0323,17.11,0.4921,0.6159,0
+"PerbandinganSosial  ->  KesehatanMental",0.2799,0.2814,0.0359,7.796,0.2116,0.3516,0

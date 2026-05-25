@@ -1,0 +1,4 @@
+"Konstruk","AVE","Status"
+"AdiKsiMedsos",0.5895,"Valid (> 0.5)"
+"PerbandinganSosial",0.4567,"Tidak Valid (<= 0.5)"
+"KesehatanMental",0.5425,"Valid (> 0.5)"

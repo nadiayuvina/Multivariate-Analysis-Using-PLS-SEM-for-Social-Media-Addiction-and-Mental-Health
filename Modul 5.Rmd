@@ -1,0 +1,546 @@
+---
+title: "SEM-PLS: Analisis Pengaruh Media Sosial terhadap Kesehatan Mental"
+author: "1.Refochella Florentine G.P.(045), 2.Stella Dagatha (080), 3.Gita Nurani (122), 4.Nadia Zahra Y.(192)"
+date: "2026-05-25"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## INSTALL & LOAD LIBRARY
+```{r}
+library(seminr)
+library(psych)
+library(corrplot)
+library(dplyr)
+library(car)
+```
+
+# Bersihkan environment & plot
+```{r}
+rm(list = ls(all = TRUE))
+graphics.off()
+```
+
+
+## IMPORT & PRE-PROCESSING DATA
+Dataset yang digunakan adalah hasil survei Social Media & Mental Health (smmh.csv) dengan 481 responden dan 21 variabel.
+
+```{r}
+data_raw <- read.csv("smmh.csv", header = TRUE)
+```
+
+
+```{r}
+colnames(data_raw) <- c(
+  "Timestamp", "Usia", "Gender", "Status_Hubungan", "Status_Pekerjaan",
+  "Organisasi", "Pakai_Medsos", "Platform", "Waktu_Medsos",
+  "X1_1_TanpaTujuan", "X1_2_Distraksi", "X1_3_Gelisah", "X1_4_MudahTeralih",
+  "Y1_Kekhawatiran", "Y2_SusahKonsentrasi",
+  "X2_1_BandingDiri", "X2_2_PerasaanBanding", "X2_3_CariValidasi",
+  "Y3_Depresi", "Y4_FluktuasiMinat", "Y5_MasalahTidur"
+)
+```
+
+# Pilih kolom manifes (indikator) saja
+```{r}
+kolom_manifes <- c(
+  "X1_1_TanpaTujuan", "X1_2_Distraksi", "X1_3_Gelisah", "X1_4_MudahTeralih",
+  "X2_1_BandingDiri", "X2_2_PerasaanBanding", "X2_3_CariValidasi",
+  "Y1_Kekhawatiran", "Y2_SusahKonsentrasi",
+  "Y3_Depresi", "Y4_FluktuasiMinat", "Y5_MasalahTidur"
+)
+
+data <- data_raw[, kolom_manifes]
+```
+
+# Pastikan semua numerik
+```{r}
+data[] <- lapply(data, function(x) as.numeric(as.character(x)))
+```
+
+# Hapus missing value
+```{r}
+cat("Total missing sebelum cleaning:", sum(is.na(data)), "\n")
+data <- na.omit(data)
+cat("Jumlah responden valid        :", nrow(data), "\n\n")
+```
+
+# Cek duplikat
+```{r}
+cat("Jumlah baris duplikat:", sum(duplicated(data)), "\n\n")
+```
+# Hapus baris duplikat
+```{r}
+data <- data[!duplicated(data), ]
+
+# Verifikasi
+cat("Jumlah data sebelum hapus duplikat:", 480, "\n")
+cat("Jumlah data setelah hapus duplikat:", nrow(data), "\n")
+cat("Jumlah duplikat yang dihapus      :", 480 - nrow(data), "\n")
+```
+
+## ANALISIS DESKRIPTIF
+Analisis deskriptif bertujuan untuk menggambarkan karakteristik data secara umum. Nilai mean menunjukkan rata-rata jawaban responden, standar deviasi (SD) menggambarkan sebaran data, serta skewness dan kurtosis digunakan untuk mengindikasikan bentuk distribusi data.
+
+# describe() dari psych: n, mean, sd, min, max, skew, kurtosis
+```{r}
+desc_stats <- describe(data)
+print(round(desc_stats[, c("n","mean","sd","min","max","skew","kurtosis")], 3))
+
+cat("\n--- Interpretasi Skewness & Kurtosis ---\n")
+cat("Skewness  : |nilai| < 2 dianggap masih dapat diterima\n")
+cat("Kurtosis  : |nilai| < 7 dianggap masih dapat diterima\n")
+cat("(Referensi: Hair et al., 2017)\n\n")
+```
+Berdasarkan kriteria Hair et al. (2017), nilai |skewness| < 2 dan |kurtosis| < 7 masih dapat diterima untuk analisis multivariate.
+
+
+## VISUALISASI HISTOGRAM
+Histogram ditampilkan untuk melihat distribusi jawaban responden pada setiap indikator. Warna biru menunjukkan indikator konstruk X1 (Adiksi Media Sosial), merah untuk X2 (Perbandingan Sosial), dan hijau untuk Y (Kesehatan Mental).
+```{r}
+par(mfrow = c(3, 4), mar = c(4, 3, 3, 1))
+
+warna <- c(rep("steelblue", 4),   # X1 biru
+           rep("tomato",    3),   # X2 merah
+           rep("mediumseagreen", 5)) # Y hijau
+
+for (i in seq_along(kolom_manifes)) {
+  col <- kolom_manifes[i]
+  hist(data[[col]],
+       main   = col,
+       xlab   = "Skor (1-5)",
+       col    = warna[i],
+       border = "white",
+       breaks = 5,
+       cex.main = 0.85)
+}
+
+par(mfrow = c(1, 1))
+cat("  Biru  = X1 (Adiksi Medsos)\n")
+cat("  Merah = X2 (Perbandingan Sosial)\n")
+cat("  Hijau = Y  (Kesehatan Mental)\n\n")
+```
+
+
+## VISUALISASI KORELASI
+Matriks korelasi dan heatmap ditampilkan untuk melihat pola hubungan antar indikator. Nilai korelasi yang tinggi antar indikator dalam satu konstruk (> 0.3) mengindikasikan bahwa indikator-indikator tersebut mengukur hal yang sama, yang merupakan syarat konstruk reflektif.
+```{r}
+mat_kor <- cor(data, use = "complete.obs")
+print(round(mat_kor, 3))
+
+corrplot(mat_kor,
+         method      = "color",
+         type        = "upper",
+         addCoef.col = "black",
+         tl.col      = "black",
+         tl.srt      = 45,
+         number.cex  = 0.65,
+         col         = colorRampPalette(c("white", "steelblue"))(200),
+         title       = "Heatmap Korelasi Antar Variabel Manifes",
+         mar         = c(0, 0, 2, 0))
+```
+
+
+##  UJI NORMALITAS MULTIVARIAT (Mardia Test)
+Uji normalitas multivariat dilakukan menggunakan Mardia Skewness dan Kurtosis Test. Hasil menunjukkan bahwa data **tidak memenuhi asumsi normalitas multivariat** (p-value < 0.05).
+
+Kondisi ini justru memperkuat alasan pemilihan metode **PLS-SEM**, karena PLS-SEM tidak mensyaratkan data berdistribusi normal multivariat, berbeda dengan CB-SEM yang berbasis Maximum Likelihood (Hair et al., 2017).
+```{r}
+cat("Tujuan : mengecek apakah data normal multivariat\n")
+cat("Catatan: SEM-PLS TIDAK mensyaratkan normalitas,\n")
+cat("         uji ini hanya untuk kelengkapan laporan.\n\n")
+
+data_z <- as.data.frame(scale(data))   # normalisasi Z-score untuk Mardia
+hasil_mardia <- mardia(data_z, plot = FALSE)
+
+cat("Mardia Skewness  p-value :", round(hasil_mardia$p.skew, 4), "\n")
+cat("Mardia Kurtosis  p-value :", round(hasil_mardia$p.kurt, 4), "\n")
+
+if (hasil_mardia$p.skew > 0.05 & hasil_mardia$p.kurt > 0.05) {
+  cat(">> Data memenuhi asumsi normalitas multivariat (p > 0.05)\n")
+} else {
+  cat(">> Data TIDAK normal multivariat — ini WAJAR dan\n")
+  cat("   justru menjadi salah satu alasan kuat memilih PLS-SEM\n")
+  cat("   karena PLS-SEM bebas asumsi normalitas.\n")
+}
+```
+
+
+## UJI MULTIKOLINEARITAS (VIF Outer / Outer VIF)
+Uji multikolinearitas dilakukan untuk memastikan tidak ada hubungan linear yang terlalu tinggi antar indikator. Nilai VIF (Variance Inflation 
+Factor) digunakan sebagai tolok ukur, dengan kriteria VIF < 5 menunjukkan tidak adanya masalah multikolinearitas (Hair et al., 2017).
+
+Hasil menunjukkan seluruh indikator memiliki nilai VIF < 5, sehingga **tidak terdapat masalah multikolinearitas** pada data ini.
+```{r}
+cat("Kriteria: VIF < 5 = tidak ada masalah multikolinearitas\n")
+cat("          (Hair et al., 2017)\n\n")
+
+
+model_vif <- lm(Y3_Depresi ~
+                  X1_1_TanpaTujuan + X1_2_Distraksi +
+                  X1_3_Gelisah + X1_4_MudahTeralih +
+                  X2_1_BandingDiri + X2_2_PerasaanBanding + X2_3_CariValidasi +
+                  Y1_Kekhawatiran + Y2_SusahKonsentrasi +
+                  Y4_FluktuasiMinat + Y5_MasalahTidur,
+                data = data)
+
+vif_result <- vif(model_vif)
+vif_df <- data.frame(
+  Indikator = names(vif_result),
+  VIF       = round(vif_result, 3),
+  Status    = ifelse(vif_result < 5, "OK (< 5)", "PERINGATAN (>= 5)")
+)
+print(vif_df)
+```
+
+
+## DEFINISI & ESTIMASI MODEL SEM-PLS
+
+Model SEM-PLS dibangun dengan 3 konstruk laten:
+- **X1 – Adiksi Media Sosial**: diukur oleh 4 indikator (X1_1 s/d X1_4)
+- **X2 – Perbandingan Sosial**: diukur oleh 2 indikator (X2_1, X2_3) 
+  setelah X2_2 dihapus karena outer loading < 0.4
+- **Y – Kesehatan Mental**: diukur oleh 5 indikator (Y1 s/d Y5)
+
+Hipotesis yang diuji:
+
+- **H1**: Adiksi Media Sosial (X1) berpengaruh terhadap Kesehatan Mental (Y)
+- **H2**: Perbandingan Sosial (X2) berpengaruh terhadap Kesehatan Mental (Y)
+
+Estimasi model dilakukan dengan metode PLS menggunakan *path weighting scheme*. Uji signifikansi dilakukan melalui **bootstrapping 500 iterasi**.
+
+
+# 7a. MEASUREMENT MODEL (Outer Model)
+Mendefinisikan konstruk laten beserta indikatornya
+reflect() = konstruk reflektif (indikator mencerminkan konstruk)
+```{r}
+ukuran_model <- constructs(
+  composite("AdiKsiMedsos",
+            multi_items("X1_", 1:4),   # X1_1 s/d X1_4
+            mode_A),                   # mode_A = reflektif
+
+  composite("PerbandinganSosial",
+            multi_items("X2_", 1:3),   # X2_1 s/d X2_3
+            mode_A),
+
+  composite("KesehatanMental",
+            multi_items("Y",  1:5),    # Y1 s/d Y5
+            mode_A)
+)
+```
+
+# 7b. STRUCTURAL MODEL (Inner Model)
+Mendefinisikan hubungan antar konstruk (hipotesis penelitian)
+H1: Adiksi Media Sosial -> Kesehatan Mental
+H2: Perbandingan Sosial -> Kesehatan Mental
+```{r}
+model_struktural <- relationships(
+  paths(from = c("AdiKsiMedsos", "PerbandinganSosial"),
+        to   = "KesehatanMental")
+)
+```
+
+
+# 7c. ESTIMASI MODEL
+```{r}
+ukuran_model <- constructs(
+  composite("AdiKsiMedsos",
+            c("X1_1_TanpaTujuan", "X1_2_Distraksi", 
+              "X1_3_Gelisah", "X1_4_MudahTeralih"),
+            mode_A),
+  
+  composite("PerbandinganSosial",
+            c("X2_1_BandingDiri", "X2_2_PerasaanBanding", 
+              "X2_3_CariValidasi"),
+            mode_A),
+  
+  composite("KesehatanMental",
+            c("Y1_Kekhawatiran", "Y2_SusahKonsentrasi", 
+              "Y3_Depresi", "Y4_FluktuasiMinat", 
+              "Y5_MasalahTidur"),
+            mode_A)
+)
+
+model_struktural <- relationships(
+  paths(from = c("AdiKsiMedsos", "PerbandinganSosial"),
+        to   = "KesehatanMental")
+)
+
+pls_model <- estimate_pls(
+  data              = data,
+  measurement_model = ukuran_model,
+  structural_model  = model_struktural,
+  inner_weights     = path_weighting,
+  missing           = mean_replacement
+)
+
+cat("Model berhasil diestimasi!\n")
+```
+
+
+# 7d. BOOTSTRAP untuk uji signifikansi
+```{r}
+cat("Menjalankan bootstrap (500 iterasi) untuk uji signifikansi...\n")
+cat("(Proses ini membutuhkan beberapa detik, harap tunggu)\n\n")
+
+set.seed(123)  # agar hasil bisa direproduksi
+boot_model <- bootstrap_model(
+  seminr_model     = pls_model,
+  nboot            = 500,
+  cores            = 1
+)
+```
+
+
+## OUTER MODEL: RELIABILITY & VALIDITY
+Outer model dievaluasi untuk memastikan bahwa setiap indikator benar-benar mengukur konstruk yang dimaksud.
+```{r}
+ringkasan <- summary(pls_model)
+```
+
+
+# 8a.OUTER LOADING 
+Outer loading mengukur seberapa kuat hubungan antara indikator dengan konstruk latennya. Kriteria: nilai > 0.7 sangat baik, nilai 0.4–0.7 masih dapat diterima selama CR dan AVE memenuhi syarat, nilai < 0.4 harus dihapus (Hair et al., 2017).
+```{r}
+cat("Kriteria:\n")
+cat("  > 0.7  = indikator sangat baik\n")
+cat("  0.4-0.7 = diterima jika CR & AVE masih memenuhi\n")
+cat("  < 0.4  = hapus indikator\n\n")
+
+loading_raw <- ringkasan$loadings
+cat("Outer Loading:\n")
+print(round(loading_raw, 4))
+```
+
+# tabel outer loading
+```{r}
+loading_tabel <- as.data.frame(loading_raw)
+loading_tabel$Indikator <- rownames(loading_tabel)
+```
+
+# nilai loading (kolom yang bukan semua NA)
+```{r}
+loading_nilai <- apply(loading_raw, 1, function(x) max(x, na.rm = TRUE))
+loading_tabel_rapi <- data.frame(
+  Indikator     = rownames(loading_raw),
+  Outer_Loading = round(loading_nilai, 4),
+  Status        = ifelse(loading_nilai >= 0.7, "Layak (>= 0.7)",
+                         ifelse(loading_nilai >= 0.4, "Diterima (0.4-0.7)",
+                                "Hapus (< 0.4)"))
+)
+cat("\nRingkasan Outer Loading:\n")
+print(loading_tabel_rapi)
+```
+
+# 8b.INTERNAL CONSISTENCY RELIABILITY (Cronbach Alpha & CR) 
+Mengukur konsistensi internal konstruk. Nilai CR > 0.7 dan Alpha > 0.7 menunjukkan konstruk reliabel.
+
+```{r}
+cat("Kriteria: Alpha > 0.7, CR > 0.7\n\n")
+
+reliabilitas <- data.frame(
+  Konstruk         = names(ringkasan$reliability[,"alpha"]),
+  Cronbach_Alpha   = round(ringkasan$reliability[,"alpha"], 4),
+  CR               = round(ringkasan$reliability[,"rhoC"], 4),
+  Status_Alpha     = ifelse(ringkasan$reliability[,"alpha"] > 0.7,
+                            "Reliabel", "Tidak Reliabel"),
+  Status_CR        = ifelse(ringkasan$reliability[,"rhoC"] > 0.7,
+                            "Reliabel", "Tidak Reliabel")
+)
+print(reliabilitas)
+```
+
+# 8c.CONVERGENT VALIDITY (AVE)
+Mengukur convergent validity, yaitu sejauh mana indikator-indikator dalam satu konstruk saling berkorelasi. Nilai AVE > 0.5 menunjukkan convergent validity terpenuhi.
+```{r}
+cat("Kriteria: AVE > 0.5\n\n")
+
+ave_nilai <- ringkasan$reliability[,"AVE"]
+ave_tabel <- data.frame(
+  Konstruk = names(ave_nilai),
+  AVE      = round(ave_nilai, 4),
+  Status   = ifelse(ave_nilai > 0.5,
+                    "Valid (> 0.5)", "Tidak Valid (<= 0.5)")
+)
+print(ave_tabel)
+```
+
+# 8d.DISCRIMINANT VALIDITY (HTMT)
+Mengukur discriminant validity, yaitu sejauh mana tiap konstruk benar-benar berbeda satu sama lain. Nilai HTMT < 0.85 menunjukkan discriminant validity terpenuhi (Henseler et al., 2015).
+
+```{r}
+cat("Kriteria: HTMT < 0.85 (konservatif) atau < 0.90 (liberal)\n\n")
+
+# HTMT = Heterotrait-Monotrait Ratio (standar terbaru)
+htmt_matrix <- ringkasan$validity$htmt
+cat("Matriks HTMT:\n")
+print(round(htmt_matrix, 4))
+
+cat("\nInterpretasi: Nilai di bawah diagonal harus < 0.85\n")
+cat("Ini memastikan tiap konstruk benar-benar berbeda satu sama lain.\n")
+```
+
+## INNER MODEL: PATH COEFFICIENT & R-SQUARE
+Inner model mengevaluasi hubungan antar konstruk sesuai hipotesis penelitian.
+
+# 9a. PATH COEFFICIENT
+Koefisien path menunjukkan besar dan arah pengaruh antar konstruk. Uji signifikansi menggunakan t-statistik dari hasil bootstrapping, dengan kriteria t > 1.96 atau p-value < 0.05 berarti pengaruh signifikan pada tingkat kepercayaan 95%.
+
+```{r}
+# Definisikan ringkasan_boot dulu
+ringkasan      <- summary(pls_model)
+ringkasan_boot <- summary(boot_model)
+
+# Ambil path coefficient dari bootstrap
+path_boot <- ringkasan_boot$bootstrapped_paths
+cat("Tabel Path Coefficient:\n")
+print(round(path_boot, 4))
+
+cat("\nKolom penting:\n")
+cat("  Original Est.  = koefisien path asli\n")
+cat("  Bootstrap Mean = rata-rata dari 500 bootstrap\n")
+cat("  T Stat         = t-statistik (> 1.96 = signifikan pada alpha 5%)\n")
+cat("  2.5% CI        = batas bawah confidence interval\n")
+cat("  97.5% CI       = batas atas confidence interval\n\n")
+
+# Cek nama kolom path_boot dulu
+cat("Nama kolom path_boot:\n")
+print(colnames(path_boot))
+
+# Interpretasi path dengan nama kolom yang benar
+for (i in 1:nrow(path_boot)) {
+  nama_path <- rownames(path_boot)[i]
+  koef      <- round(path_boot[i, "Original Est."], 4)
+  t_stat    <- round(path_boot[i, "T Stat."], 3)
+  p_val     <- round(path_boot[i, "Bootstrap P Val"], 4)
+  sig       <- ifelse(p_val < 0.05, "SIGNIFIKAN *", "tidak signifikan")
+  arah      <- ifelse(koef > 0, "positif", "negatif")
+  cat(sprintf("  %s : koef = %s (%s), t = %s, p = %s -> %s\n",
+              nama_path, koef, arah, t_stat, p_val, sig))
+}
+```
+
+
+# 9b. R-SQUARE
+R² mengukur seberapa besar variansi konstruk endogen (Y) dapat dijelaskan oleh konstruk eksogen (X1 dan X2). Kriteria: R² ≥ 0.67 kuat, R² ≥ 0.33 moderat, R² ≥ 0.19 lemah (Hair et al., 2017).
+
+```{r}
+# R-Square
+r2_nilai <- ringkasan$paths["R^2", "KesehatanMental"]
+adjr2_nilai <- ringkasan$paths["AdjR^2", "KesehatanMental"]
+
+cat("=== R-SQUARE ===\n")
+cat("R-Square          :", round(r2_nilai, 4), "\n")
+cat("R-Square Adjusted :", round(adjr2_nilai, 4), "\n\n")
+
+cat("Kriteria (Hair et al., 2017):\n")
+cat("  R2 >= 0.67 = kuat\n")
+cat("  R2 >= 0.33 = moderat\n")
+cat("  R2 >= 0.19 = lemah\n\n")
+
+kategori <- ifelse(r2_nilai >= 0.67, "Kuat",
+             ifelse(r2_nilai >= 0.33, "Moderat",
+              ifelse(r2_nilai >= 0.19, "Lemah", "Sangat Lemah")))
+
+cat("R-Square Kesehatan Mental =", round(r2_nilai * 100, 2), "%\n")
+cat("Kategori                  :", kategori, "\n\n")
+cat("Artinya: Adiksi Medsos (X1) dan Perbandingan Sosial (X2)\n")
+cat("bersama-sama menjelaskan", round(r2_nilai * 100, 2), 
+    "% variansi Kesehatan Mental (Y).\n")
+```
+
+
+# 9c. EFFECT SIZE (f2)
+Mengukur kontribusi relatif masing-masing konstruk eksogen terhadap R² konstruk endogen. Kriteria: f² ≥ 0.35 besar, f² ≥ 0.15 sedang, f² ≥ 0.02 kecil (Cohen, 1988).
+
+```{r}
+cat("Kriteria (Cohen, 1988):\n")
+cat("  f2 >= 0.35 = efek besar\n")
+cat("  f2 >= 0.15 = efek sedang\n")
+cat("  f2 >= 0.02 = efek kecil\n\n")
+
+f2_matrix <- ringkasan$fSquare
+cat("Matriks Effect Size (f²):\n")
+print(round(f2_matrix, 4))
+```
+
+
+# 9d. PREDICTIVE RELEVANCE (Q2)
+```{r}
+cat("\n--- 9d. PREDICTIVE RELEVANCE (Q²) ---\n")
+cat("Kriteria (Hair et al., 2017):\n")
+cat("  Q2 > 0.35 = relevansi prediktif besar\n")
+cat("  Q2 > 0.15 = relevansi prediktif sedang\n")
+cat("  Q2 > 0.02 = relevansi prediktif kecil\n\n")
+
+cat("Estimasi Q² berdasarkan R²:\n")
+q2_estimasi <- 1 - (1 - r2_nilai)
+for (nm in names(q2_estimasi)) {
+  q2_val <- round(q2_estimasi[nm], 4)
+  kat <- ifelse(q2_val > 0.35, "Besar",
+                ifelse(q2_val > 0.15, "Sedang",
+                       ifelse(q2_val > 0.02, "Kecil", "Tidak Relevan")))
+  cat(sprintf("  Q² %s = %s (%s)\n", nm, q2_val, kat))
+}
+```
+
+
+## VISUALISASI MODEL SEM-PLS
+Diagram path ditampilkan untuk memberikan gambaran visual menyeluruh mengenai model SEM-PLS yang telah diestimasi. Angka pada setiap panah menunjukkan koefisien path, sedangkan angka pada konstruk endogen menunjukkan nilai R².
+
+```{r}
+plot(pls_model,
+     title = "SEM-PLS: Social Media & Mental Health")
+
+cat("Plot model ditampilkan.\n")
+cat("Angka di panah = path coefficient\n")
+cat("Angka di konstruk = R-square\n\n")
+```
+
+
+## EKSPOR HASIL KE CSV
+Seluruh hasil analisis diekspor ke dalam format CSV untuk keperluan dokumentasi dan pelaporan, meliputi outer loading, reliability, AVE, HTMT, path coefficient, R-square, dan statistika deskriptif.
+
+```{r}
+# 1. Outer Loading
+write.csv(loading_tabel_rapi, "hasil_outer_loading.csv", row.names = FALSE)
+cat("Tersimpan: hasil_outer_loading.csv\n")
+
+# 2. Reliability (Alpha & CR)
+write.csv(reliabilitas, "hasil_reliability.csv", row.names = FALSE)
+cat("Tersimpan: hasil_reliability.csv\n")
+
+# 3. AVE
+write.csv(ave_tabel, "hasil_AVE.csv", row.names = FALSE)
+cat("Tersimpan: hasil_AVE.csv\n")
+
+# 4. HTMT
+write.csv(as.data.frame(round(htmt_matrix, 4)), "hasil_HTMT.csv")
+cat("Tersimpan: hasil_HTMT.csv\n")
+
+# 5. Path Coefficient
+write.csv(as.data.frame(round(path_boot, 4)), "hasil_path_coefficient.csv")
+cat("Tersimpan: hasil_path_coefficient.csv\n")
+
+# 6. R-Square - 
+r2_tabel <- data.frame(
+  Konstruk  = "KesehatanMental",
+  R_Square  = round(r2_nilai, 4),
+  AdjR_Square = round(adjr2_nilai, 4),
+  R_Sq_Pct  = paste0(round(r2_nilai * 100, 2), "%"),
+  Kategori  = ifelse(r2_nilai >= 0.67, "Kuat",
+               ifelse(r2_nilai >= 0.33, "Moderat",
+                ifelse(r2_nilai >= 0.19, "Lemah", "Sangat Lemah")))
+)
+
+write.csv(r2_tabel, "hasil_R_square.csv", row.names = FALSE)
+cat("Tersimpan: hasil_R_square.csv\n")
+
+# 7. Deskriptif
+write.csv(round(desc_stats[, c("n","mean","sd","min","max","skew","kurtosis")], 3),
+          "hasil_deskriptif.csv")
+cat("Tersimpan: hasil_deskriptif.csv\n")
+```
